@@ -1,0 +1,25 @@
+# Dataset (too large for git)
+data/raw/
+data/processed/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Outputs (generated)
+outputs/*.png
+outputs/*.csv
+outputs/*.pkl
+
+# Environment
+.env
+venv/
+.venv/
