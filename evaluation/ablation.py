@@ -143,8 +143,9 @@ def _recommend_fused_no_temporal(test_df, train_df, fusion_agent,
     """Replace temporal scores with CF scores (zero out temporal contribution)."""
     recs = {}
     for u in test_df["user_idx"].unique():
-        w = fusion_agent.get_weights(u, train_df, cf_agent, cb_agent,
-                                     temporal_agent)
+        w = fusion_agent.get_weights(
+            u, train_df, cf_agent, cb_agent,
+            temporal_agent=temporal_agent)
         # Redistribute temporal weight equally to CF and CB
         w_adj = w.copy()
         w_adj["cf"]       += w["temporal"] * 0.5
@@ -169,7 +170,9 @@ def _recommend_fused_no_trending(test_df, train_df, fusion_agent,
     """Exclude trending agent; redistribute its weight to CF and CB."""
     recs = {}
     for u in test_df["user_idx"].unique():
-        w = fusion_agent.get_weights(u, train_df, cf_agent, cb_agent, temporal_agent)
+        w = fusion_agent.get_weights(
+            u, train_df, cf_agent, cb_agent,
+            temporal_agent=temporal_agent)
         w_adj = w.copy()
         w_adj["cf"]      += w["trending"] * 0.5
         w_adj["cb"]      += w["trending"] * 0.5

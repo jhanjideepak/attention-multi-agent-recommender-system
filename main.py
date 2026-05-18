@@ -168,7 +168,9 @@ def main():
 
     sample_users = list(recommendations.keys())[:3]
     for u in sample_users:
-        w = fusion_agent.get_weights(u, train_df, cf_agent, cb_agent, temporal_agent)
+        w = fusion_agent.get_weights(
+            u, train_df, cf_agent, cb_agent,
+            temporal_agent=temporal_agent)
         print(f"\nUser {u}  weights → "
               f"CF: {w['cf']:.2f} | CB: {w['cb']:.2f} | "
               f"Temporal: {w['temporal']:.2f} | Trending: {w['trending']:.2f}")

@@ -134,11 +134,10 @@ The main script that wires everything together is `main.py`.
    - Ratio of CF confidence to CB confidence.
 
 2. **Training the meta-model**  
-   On the **validation** split, for each user it measures which of CF, CB, or Temporal gets **lowest error** predicting held-out ratings on validation items. (Trending is not compared on the same scale as ratings in code; see implementation notes.)  
-   A **logistic regression** classifier learns to predict *which expert was best* from the 7 features.
+   On the **validation** split, for each user it measures which of **CF, CB, or Temporal** gets **lowest MSE** vs true stars on that user’s validation items. CB cosine scores are mapped to **[1, 5]** for that comparison when `FUSION_CB_SCALE_TO_RATINGS` is on (see `config.py`). **Trending** is not trained as a fourth “winner” class; a small fixed **trending prior** is added at inference instead.
 
 3. **At recommendation time**  
-   For a user, it outputs **probabilities** over the four experts, then applies a **softmax with temperature** so the four weights sum to 1.
+   The classifier outputs probabilities over **CF / CB / Temporal**; a **softmax with temperature** sharpens them. **Trending** gets a reserved share (`FUSION_TRENDING_PRIOR`), capped by `FUSION_MAX_TRENDING_WEIGHT`, with optional **minimum** weights on CF and CB so baselines are not wiped out.
 
 4. **Fusion formula**  
    For each movie, it takes each expert’s score vector, **min–max normalises** it for that user (so different scales don’t break the sum), then:
@@ -156,6 +155,7 @@ The main script that wires everything together is `main.py`.
 ### Implementation note (for researchers)
 
 - Fusion is trained on **rating prediction error** (MSE), while evaluation often uses **ranking** metrics (Precision@K, NDCG). Those goals are related but not identical; tuning fusion for ranking can behave differently than tuning for MSE.
+- **Mitigations in code:** `config.py` keys `FUSION_CB_SCALE_TO_RATINGS`, `FUSION_TRAIN_THREE_CLASSES`, `FUSION_TRENDING_PRIOR`, caps and floors — see `docs/WHY_FUSION_SCORED_LOWER_THAN_CF_CB.md`.
 
 ---
 

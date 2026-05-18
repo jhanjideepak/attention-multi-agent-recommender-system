@@ -108,6 +108,24 @@ So a **small** trending number and a **large** CF rating can look more “equal�
 
 ---
 
+## Fixes you can use in this repo (already wired in `config.py`)
+
+These defaults aim to stop the worst failures without rewriting the whole system:
+
+| Setting | What it does |
+|--------|----------------|
+| `FUSION_CB_SCALE_TO_RATINGS` | Before comparing CB to star ratings on validation, CB cosine scores are stretched to the **[1, 5]** range **for that user’s val items only**, so MSE is not meaningless. |
+| `FUSION_TRAIN_THREE_CLASSES` | The meta-learner is trained on **three** choices only: CF, CB, Temporal. **Trending is not** given a fake “same error as CF” label. |
+| `FUSION_TRENDING_PRIOR` | After the 3-way softmax, a **fixed small slice** of weight (e.g. 8%) goes to trending so it can nudge the list but not hijack training. |
+| `FUSION_MAX_TRENDING_WEIGHT` | **Hard cap** on trending so buzz cannot dominate. |
+| `FUSION_MIN_CF_WEIGHT` / `FUSION_MIN_CB_WEIGHT` | **Floors** so fusion rarely zeros out the strong baselines. |
+
+**Tuning tips:** If results are still weak, lower `FUSION_TRENDING_PRIOR` and `FUSION_MAX_TRENDING_WEIGHT`, or raise the CF/CB floors slightly. For research, the next big step is still **training fusion toward ranking** (e.g. val NDCG), which needs more code.
+
+**Legacy behaviour:** Set `FUSION_TRAIN_THREE_CLASSES = False` and `FUSION_CB_SCALE_TO_RATINGS = False` in `config.py` to get the old 4-class + raw CB MSE behaviour (not recommended).
+
+---
+
 ## Related files in this project
 
 | Topic        | File                      |
@@ -120,4 +138,4 @@ So a **small** trending number and a **large** CF rating can look more “equal�
 
 ---
 
-*This document is a plain-language companion to technical debugging — not a claim that AMARS cannot beat CF/CB, only why **this codebase’s current fusion + trending setup** can underperform until those pieces are aligned with the evaluation goal.*
+*This document is a plain-language companion to technical debugging. The project now includes optional **fusion fixes** in `config.py` / `agents/fusion_agent.py`; for strongest research claims you may still want ranking-based fusion training.*

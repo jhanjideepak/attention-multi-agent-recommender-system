@@ -62,8 +62,29 @@ GENRE_SIM_THRESHOLD = 0.1 # Min cosine similarity for genre affinity filter
 # ─────────────────────────────────────────────
 # Attention Fusion Agent
 # ─────────────────────────────────────────────
-FUSION_C           = 1.0   # L2 regularisation strength for logistic meta-learner
-SOFTMAX_TEMPERATURE = 0.5  # Sharpening temperature (lower = sharper weights)
+FUSION_C           = 0.3   # L2 regularisation strength for logistic meta-learner
+SOFTMAX_TEMPERATURE = 0.8  # Sharpening temperature (lower = sharper weights)
+
+# Fixes for meta-learner / blend (see docs/WHY_FUSION_SCORED_LOWER_THAN_CF_CB.md)
+# CB outputs cosine similarity, not stars — scale to [1,5] before MSE vs ratings.
+FUSION_CB_SCALE_TO_RATINGS = True
+# Train only CF vs CB vs Temporal; trending is not rating-comparable.
+FUSION_TRAIN_THREE_CLASSES = True
+# Share of total weight reserved for trending at inference (then cap below).
+FUSION_TRENDING_PRIOR = 0.02
+FUSION_MAX_TRENDING_WEIGHT = 0.05
+# Stop fusion from zeroing out the strong baselines.
+FUSION_MIN_CF_WEIGHT = 0.25
+FUSION_MIN_CB_WEIGHT = 0.25
+
+# How Full AMARS combines agent scores at inference (see ablation table):
+#   "four_agent"    — all four min-max vectors (often worst)
+#   "no_trending"   — no trending scores; temporal optional (ablation ~0.039 NDCG)
+#   "hybrid"        — fixed 0.5 CF + 0.5 CB only (ablation ~0.045 NDCG)
+#   "hybrid_learned"— learned CF/CB weights only, no temporal/trending scores
+FUSION_BLEND_MODE = "no_trending"
+# When mode is "no_trending", fraction of blend for temporal (0 = CF+CB + weights only)
+FUSION_TEMPORAL_BLEND_MAX = 0.10
 
 # ─────────────────────────────────────────────
 # Evaluation

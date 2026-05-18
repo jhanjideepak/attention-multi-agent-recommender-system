@@ -25,7 +25,19 @@ import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
-from config import FUSION_C, SOFTMAX_TEMPERATURE, RANDOM_SEED
+from config import (
+    FUSION_C,
+    SOFTMAX_TEMPERATURE,
+    RANDOM_SEED,
+    FUSION_CB_SCALE_TO_RATINGS,
+    FUSION_TRAIN_THREE_CLASSES,
+    FUSION_TRENDING_PRIOR,
+    FUSION_MAX_TRENDING_WEIGHT,
+    FUSION_MIN_CF_WEIGHT,
+    FUSION_MIN_CB_WEIGHT,
+    FUSION_BLEND_MODE,
+    FUSION_TEMPORAL_BLEND_MAX,
+)
 from utils.normaliser import minmax_normalise, softmax
 
 
@@ -101,8 +113,10 @@ class FusionAgent:
         """
         Train the meta-learner using per-user MSE on the validation set.
 
-        The target label for each user is the index of the agent (0=CF, 1=CB,
-        2=Temporal, 3=Trending) with the lowest mean squared error on val_df.
+        The target label is the agent with lowest validation MSE on ratings.
+        When FUSION_TRAIN_THREE_CLASSES is True, labels are only 0=CF, 1=CB, 2=Temporal
+        (trending is added at inference via FUSION_TRENDING_PRIOR). CB MSE uses
+        cosine scores mapped to [1, 5] when FUSION_CB_SCALE_TO_RATINGS is True.
 
         Parameters
         ----------
@@ -126,12 +140,18 @@ class FusionAgent:
             true_r     = u_val["rating"].values
 
             mse_cf   = _mse(cf_agent.predict(u, item_idxs), true_r)
-            mse_cb   = _mse(cb_agent.predict(u, item_idxs), true_r)
+            cb_raw   = cb_agent.predict(u, item_idxs)
+            if FUSION_CB_SCALE_TO_RATINGS:
+                mse_cb = _mse(_cb_cosine_to_rating_scale(cb_raw), true_r)
+            else:
+                mse_cb = _mse(cb_raw, true_r)
             mse_temp = _mse(temporal_agent.predict(u, item_idxs), true_r)
-            # Trending not compared by MSE (ordinal not comparable to ratings)
-            mse_trend = mse_cf  # placeholder: treat equally with CF
 
-            best = int(np.argmin([mse_cf, mse_cb, mse_temp, mse_trend]))
+            if FUSION_TRAIN_THREE_CLASSES:
+                best = int(np.argmin([mse_cf, mse_cb, mse_temp]))
+            else:
+                mse_trend = mse_cf  # legacy placeholder
+                best = int(np.argmin([mse_cf, mse_cb, mse_temp, mse_trend]))
             y.append(best)
 
         y = np.array(y)
@@ -149,7 +169,7 @@ class FusionAgent:
     # ──────────────────────────────────────────────────────────
 
     def get_weights(self, user_idx: int, train_df: pd.DataFrame,
-                    cf_agent, cb_agent, temporal_agent) -> dict:
+                    cf_agent, cb_agent, *, temporal_agent) -> dict:
         """
         Compute per-user attention weights over all four agents.
 
@@ -162,14 +182,47 @@ class FusionAgent:
         feat    = self.extract_features(user_idx, train_df, cf_agent,
                                         cb_agent, temporal_agent)
         feat_s  = self.scaler.transform(feat.reshape(1, -1))
-        probs   = self.clf.predict_proba(feat_s)[0]   # (n_classes,)
+        probs = self.clf.predict_proba(feat_s)[0]  # aligned with clf.classes_
 
-        # Align probabilities to [CF, CB, Temporal, Trending]
-        n_classes = len(self.clf.classes_)
+        if FUSION_TRAIN_THREE_CLASSES:
+            # 3-way softmax over CF / CB / Temporal, then reserve mass for trending.
+            full3 = np.zeros(3, dtype=np.float64)
+            for i, c in enumerate(self.clf.classes_):
+                ci = int(c)
+                if ci < 3:
+                    full3[ci] = probs[i]
+            if full3.sum() < 1e-12:
+                full3[:] = 1.0 / 3.0
+            w123 = softmax(full3.astype(np.float32), temperature=self.temperature)
+            prior = float(FUSION_TRENDING_PRIOR)
+            w = np.array(
+                [
+                    w123[0] * (1.0 - prior),
+                    w123[1] * (1.0 - prior),
+                    w123[2] * (1.0 - prior),
+                    prior,
+                ],
+                dtype=np.float32,
+            )
+            # Cap trending; put excess back on CF/CB/Temporal proportionally.
+            if w[3] > FUSION_MAX_TRENDING_WEIGHT:
+                excess = w[3] - FUSION_MAX_TRENDING_WEIGHT
+                w[3] = FUSION_MAX_TRENDING_WEIGHT
+                head = w[:3].sum()
+                if head > 1e-8:
+                    w[:3] += excess * (w[:3] / head)
+                else:
+                    w[:3] += excess / 3.0
+            # Floors for CF and CB so fusion cannot wipe the strong baselines.
+            w[0] = max(w[0], FUSION_MIN_CF_WEIGHT)
+            w[1] = max(w[1], FUSION_MIN_CB_WEIGHT)
+            w /= w.sum()
+            return dict(zip(self.AGENT_NAMES, w))
+
+        # Legacy: 4-class probabilities mapped to [CF, CB, Temporal, Trending]
         full_probs = np.zeros(4, dtype=np.float32)
         for i, c in enumerate(self.clf.classes_):
-            full_probs[c] = probs[i]
-
+            full_probs[int(c)] = probs[i]
         weights = softmax(full_probs, temperature=self.temperature)
         return dict(zip(self.AGENT_NAMES, weights))
 
@@ -179,28 +232,60 @@ class FusionAgent:
         """
         Compute fused recommendation scores for a user.
 
-        score_fused(u, i) = Σ_a  w_a * minmax_norm(score_a(u, i))
-
-        Returns
-        -------
-        np.ndarray  shape (n_items or len(item_indices),)
+        Blending strategy is set by FUSION_BLEND_MODE in config.py.
         """
-        w = self.get_weights(user_idx, train_df, cf_agent, cb_agent, temporal_agent)
+        n = len(item_indices) if item_indices is not None else cf_agent.n_items
+        cf_s = minmax_normalise(cf_agent.predict(user_idx, item_indices))
+        cb_s = minmax_normalise(cb_agent.predict(user_idx, item_indices))
 
+        mode = (FUSION_BLEND_MODE or "four_agent").strip().lower()
+
+        if mode == "hybrid":
+            return (0.5 * cf_s + 0.5 * cb_s).astype(np.float32)
+
+        if mode == "hybrid_learned":
+            w = self.get_weights(
+                user_idx, train_df, cf_agent, cb_agent,
+                temporal_agent=temporal_agent)
+            w_cf = w["cf"] + 0.5 * (w["temporal"] + w["trending"])
+            w_cb = w["cb"] + 0.5 * (w["temporal"] + w["trending"])
+            s = w_cf + w_cb
+            if s < 1e-8:
+                w_cf, w_cb = 0.5, 0.5
+            else:
+                w_cf, w_cb = w_cf / s, w_cb / s
+            return (w_cf * cf_s + w_cb * cb_s).astype(np.float32)
+
+        if mode == "no_trending":
+            w = self.get_weights(
+                user_idx, train_df, cf_agent, cb_agent,
+                temporal_agent=temporal_agent)
+            w_adj = w.copy()
+            w_adj["cf"] += w["trending"] * 0.5
+            w_adj["cb"] += w["trending"] * 0.5
+            w_adj["trending"] = 0.0
+            w_temp = min(w_adj["temporal"], FUSION_TEMPORAL_BLEND_MAX)
+            w_adj["cf"] += (w_adj["temporal"] - w_temp) * 0.5
+            w_adj["cb"] += (w_adj["temporal"] - w_temp) * 0.5
+            w_adj["temporal"] = w_temp
+            temp_s = minmax_normalise(temporal_agent.predict(user_idx, item_indices))
+            fused = (w_adj["cf"] * cf_s + w_adj["cb"] * cb_s
+                     + w_adj["temporal"] * temp_s)
+            return fused.astype(np.float32)
+
+        # "four_agent" — original behaviour
+        w = self.get_weights(
+            user_idx, train_df, cf_agent, cb_agent,
+            temporal_agent=temporal_agent)
         scores = {
-            "cf":       cf_agent.predict(user_idx, item_indices),
-            "cb":       cb_agent.predict(user_idx, item_indices),
-            "temporal": temporal_agent.predict(user_idx, item_indices),
-            "trending": trending_agent.predict(user_idx, item_indices),
+            "cf": cf_s,
+            "cb": cb_s,
+            "temporal": minmax_normalise(temporal_agent.predict(user_idx, item_indices)),
+            "trending": minmax_normalise(trending_agent.predict(user_idx, item_indices)),
         }
-
-        fused = np.zeros(
-            len(item_indices) if item_indices is not None
-            else cf_agent.n_items, dtype=np.float32)
-
+        fused = np.zeros(n, dtype=np.float32)
         for agent_name, agent_scores in scores.items():
-            fused += w[agent_name] * minmax_normalise(agent_scores)
-
+            fused += w[agent_name] * agent_scores
         return fused
 
 
@@ -213,3 +298,15 @@ def _mse(pred: np.ndarray, true: np.ndarray) -> float:
     if len(pred) == 0:
         return 1e9
     return float(np.mean((pred - true) ** 2))
+
+
+def _cb_cosine_to_rating_scale(cb_pred: np.ndarray) -> np.ndarray:
+    """
+    Map content similarity scores to roughly the rating scale [1, 5] per call
+    (typically one user's validation slice). Lets MSE vs stars be meaningful.
+    """
+    cb_pred = np.asarray(cb_pred, dtype=np.float32)
+    lo, hi = float(cb_pred.min()), float(cb_pred.max())
+    if hi - lo < 1e-8:
+        return np.full_like(cb_pred, 3.0, dtype=np.float32)
+    return (1.0 + 4.0 * (cb_pred - lo) / (hi - lo + 1e-8)).astype(np.float32)
