@@ -1,0 +1,7 @@
+Config,precision,recall,ndcg,coverage
+Full AMARS,0.0261,0.0443,0.0438,0.0454
+CF+CB fixed blend,0.0259,0.0445,0.0448,0.0684
+CF only,0.0109,0.0162,0.0156,0.0299
+CB only,0.0082,0.0167,0.014,0.206
+AMARS – Temporal,0.024,0.0406,0.0415,0.054
+AMARS – Trending,0.0237,0.04,0.0395,0.0334

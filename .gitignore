@@ -15,8 +15,8 @@ build/
 .ipynb_checkpoints/
 
 # Outputs (generated)
-outputs/*.png
-outputs/*.csv
+# outputs/*.png
+# outputs/*.csv
 outputs/*.pkl
 
 # Environment
