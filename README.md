@@ -1,6 +1,6 @@
 # AMARS — Agent Documentation
 
-This document explains **what each agent does** in plain language. The project combines several recommendation “experts” and blends them with a learned **fusion** layer. Explanations for users are generated separately.
+This document explains the **MovieLens data**, **what each agent does**, and how they fit together. The project combines several recommendation “experts” and blends them with a learned **fusion** layer. Explanations for users are generated separately.
 
 ---
 
@@ -12,6 +12,129 @@ This document explains **what each agent does** in plain language. The project c
 4. The **Explanation Agent** turns numbers into short text (which expert dominated, tags, trending, etc.). It does **not** change recommendations.
 
 The main script that wires everything together is `main.py`.
+
+---
+
+## Dataset: MovieLens 20M (what the files are)
+
+AMARS uses the public **[MovieLens 20M](https://grouplens.org/datasets/movielens/20m/)** dataset: real users rating real movies over many years. Raw files live under `config.py` → `DATA_RAW` (default: `.../data/raw/ml-20m/`). The code loads five main tables; paths use `rating.csv`, `movie.csv`, etc. (your folder may use slightly different names than the GroupLens zip — see `config.py`).
+
+### At a glance
+
+| Quantity (typical raw) | Rough scale |
+|------------------------|-------------|
+| Ratings | ~20 million |
+| Users | ~138,000 |
+| Movies | ~27,000 |
+| Time span | ~1995–2015 |
+| Sparsity | ~99.5% of possible user–movie pairs have **no** rating |
+
+Most users rate only a **small fraction** of the catalogue; a few movies get most of the ratings (**long tail**). That is why the project combines several agents (collaborative + content + time + buzz) instead of one model alone.
+
+### File-by-file
+
+#### 1. `rating.csv` — the core interaction log
+
+Each row is **one user rating one movie**.
+
+| Column | Meaning |
+|--------|---------|
+| `userId` | Anonymous user ID |
+| `movieId` | Movie ID (joins to `movie.csv`) |
+| `rating` | Stars, usually **0.5 to 5.0** in steps of 0.5 |
+| `timestamp` | When the rating was made (Unix time or parseable date) |
+
+**Used by:** CF, Temporal, Trending, Fusion training, and evaluation.  
+**Not used directly by:** CB (CB uses genome + ratings only to *build* user profiles from rated movies).
+
+After preprocessing, each row also gets `user_idx` and `item_idx` (0…N−1) for fast matrix math.
+
+#### 2. `movie.csv` — catalogue metadata
+
+| Column | Meaning |
+|--------|---------|
+| `movieId` | Primary key |
+| `title` | Display name (e.g. `Matrix, The (1999)`) |
+| `genres` | Pipe-separated list, e.g. `Action\|Sci-Fi` |
+
+**Used by:** Explanations (titles), and **genre vectors** for the Trending agent (which genres a user tends to watch).
+
+#### 3. `tag.csv` — free-text user tags (optional in pipeline)
+
+Each row: a user applied a **short text label** to a movie they saw.
+
+| Column | Meaning |
+|--------|---------|
+| `userId`, `movieId` | Who tagged what |
+| `tag` | Free text, e.g. `sci-fi`, `plot twist`, `boring` |
+| `timestamp` | When |
+
+These are **crowdsourced labels**, messy and sparse. AMARS **does not** train the CB agent on this file directly; it is part of the standard MovieLens bundle if you want extra EDA. The content-based agent uses the **Tag Genome** instead (below).
+
+#### 4. `genome_tags.csv` — dictionary for genome dimensions
+
+| Column | Meaning |
+|--------|---------|
+| `tagId` | Integer ID |
+| `tag` | Canonical tag phrase, e.g. `dark comedy`, `visually appealing`, `time travel` |
+
+~1,100 curated tags. This is the **vocabulary** for movie content vectors.
+
+#### 5. `genome_scores.csv` — Tag Genome (movie content vectors)
+
+Each row: how strongly tag `tagId` applies to movie `movieId`.
+
+| Column | Meaning |
+|--------|---------|
+| `movieId` | Movie |
+| `tagId` | One genome tag |
+| `relevance` | Score in **[0, 1]** (higher = tag fits the movie better) |
+
+**What “Tag Genome” means:**  
+GroupLens ran a separate process (tag relevance from user tags + models) so every movie gets a **fixed profile** over the same tag set — like a “DNA” of themes, mood, and style. It is **not** the same as raw `tag.csv`:
+
+| | User `tag.csv` | Tag Genome `genome_scores.csv` |
+|--|----------------|--------------------------------|
+| Who created it | Individual users | Dataset curators / ML pipeline |
+| Text | Any wording | Fixed ~1,128 tags |
+| Coverage | Sparse, noisy | Dense per movie (for movies in genome) |
+| AMARS CB agent | Not used directly | **Main content signal** |
+
+The loader builds a matrix **movies × tags** (`build_genome_matrix` in `utils/data_loader.py`), L2-normalised per movie so **cosine similarity = dot product** between user profile and movie vector.
+
+### How AMARS uses each data type
+
+| Data | Agent(s) | Role |
+|------|----------|------|
+| Ratings + timestamps | CF, Temporal, Trending, Fusion, metrics | Who liked what, and when |
+| Movie titles / genres | Explanations, Trending | Readable output; genre filter for buzz |
+| Tag Genome | CB, Explanations | Content similarity and tag-based reasons |
+| User tags (`tag.csv`) | — | Not required for the default pipeline |
+
+### Preprocessing (what happens before agents run)
+
+Defined in `utils/preprocessor.py` and `config.py`:
+
+1. **Filter** users with fewer than `MIN_USER_RATINGS` (5) ratings and movies with fewer than `MIN_ITEM_RATINGS` (10).
+2. **Encode** `userId` / `movieId` → contiguous `user_idx` / `item_idx`.
+3. **Biases** — global mean, per-user and per-item bias for CF/Temporal SVD.
+4. **Split** — per user, sort by time: **80% train / 10% validation / 10% test** (no random shuffle; future ratings stay in val/test).
+5. **Genre matrix** — multi-hot genres per movie for Trending.
+
+Evaluation treats a test item as **relevant** if the user’s rating is **≥ 4.0** stars (`RELEVANCE_THRESHOLD` in `config.py`).
+
+### Mental picture
+
+```
+ratings.csv  ──► user–movie matrix ──► CF, Temporal
+              └──► timestamps     ──► Temporal decay, Trending windows
+
+movie.csv    ──► titles, genres  ──► UI / explanations, Trending filter
+
+genome_*     ──► movie vectors   ──► CB profiles & content scores
+```
+
+For charts of sparsity, rating distributions, and splits, run `notebooks/01_data_exploration.ipynb`.
 
 ---
 
@@ -196,10 +319,28 @@ The main script that wires everything together is `main.py`.
 
 ## Where to read next
 
+- **Dataset (this file)**: section [Dataset: MovieLens 20M](#dataset-movielens-20m-what-the-files-are) above
 - **Pipeline order**: `main.py`
 - **Data prep**: `utils/preprocessor.py`, `utils/data_loader.py`
 - **Settings**: `config.py`
 - **Metrics & ablations**: `evaluation/metrics.py`, `evaluation/ablation.py`
+- **Thesis / report plots**: `evaluation/plotting.py`
 - **Why fusion can score below CF/CB (simple language)**: `docs/WHY_FUSION_SCORED_LOWER_THAN_CF_CB.md`
 
 If you change how agents score or how fusion trains, re-run the full pipeline so train → fusion → evaluation stay consistent.
+
+---
+
+## Notebooks & thesis figures
+
+| Notebook | Purpose | Key outputs in `outputs/` |
+|------------|---------|---------------------------|
+| `01_data_exploration.ipynb` | EDA: ratings, sparsity, genome, long-tail, train/val/test split | `01_*.png` |
+| `02_cf_agent_dev.ipynb` | CF factors, confidence, pred vs actual | `02_*.png` |
+| `03_cb_agent_dev.ipynb` | CB tags, scores, confidence | `03_*.png` |
+| `04_temporal_trending_dev.ipynb` | Decay curve, drift, trending distribution | `04_*.png` |
+| `05_fusion_agent_dev.ipynb` | Attention weights vs rating density | `05_*.png` |
+| `06_evaluation_ablation.ipynb` | Full metrics + ablation (slow on ML-20M) | `ablation_results.csv`, `fig_ablation_*.png`, `06_*.png` |
+| `07_thesis_figures.ipynb` | **Fast** ablation plots from CSV or reference numbers | Same as 06 figures, no re-fit |
+
+Run **07** for thesis charts in minutes; run **06** once after a pipeline change to refresh `ablation_results.csv`.
