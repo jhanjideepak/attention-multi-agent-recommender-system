@@ -162,6 +162,7 @@ class FusionAgent:
         self.is_fitted = True
 
         train_acc = self.clf.score(X_scaled, y)
+        self.train_accuracy_ = float(train_acc)
         print(f"Meta-learner training accuracy: {train_acc:.3f}")
 
     # ──────────────────────────────────────────────────────────

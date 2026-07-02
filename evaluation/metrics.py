@@ -56,6 +56,51 @@ def ndcg_at_k(recommended: List[int], relevant: Set[int], k: int) -> float:
 # Aggregate evaluation over all users
 # ─────────────────────────────────────────────────────────────────────────────
 
+def per_user_metrics(recommendations: dict, relevance: dict,
+                     k: int = 10) -> dict:
+    """
+    Per-user Precision@K, Recall@K, NDCG@K for users with ≥1 relevant item.
+
+    Returns
+    -------
+    dict  user_idx -> {'precision', 'recall', 'ndcg'}
+    """
+    out = {}
+    for user_idx, recs in recommendations.items():
+        rel = relevance.get(user_idx, set())
+        if not rel:
+            continue
+        out[user_idx] = {
+            "precision": precision_at_k(recs, rel, k),
+            "recall":    recall_at_k(recs, rel, k),
+            "ndcg":      ndcg_at_k(recs, rel, k),
+        }
+    return out
+
+
+def bootstrap_ci(values: np.ndarray, n_boot: int = 1000,
+                 ci: float = 0.95, seed: int = 42) -> tuple:
+    """
+    Percentile bootstrap CI for the mean of per-user metric values.
+
+    Returns
+    -------
+    (mean, lower, upper)
+    """
+    values = np.asarray(values, dtype=np.float64)
+    if len(values) == 0:
+        return 0.0, 0.0, 0.0
+    rng = np.random.default_rng(seed)
+    n = len(values)
+    boots = np.empty(n_boot, dtype=np.float64)
+    for b in range(n_boot):
+        sample = values[rng.integers(0, n, size=n)]
+        boots[b] = sample.mean()
+    alpha = (1.0 - ci) / 2.0
+    lo, hi = np.quantile(boots, [alpha, 1.0 - alpha])
+    return float(values.mean()), float(lo), float(hi)
+
+
 def evaluate(recommendations: dict, relevance: dict,
              k: int = 10, n_items: int = None) -> dict:
     """
