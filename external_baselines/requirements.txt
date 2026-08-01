@@ -1,0 +1,9 @@
+# Dependencies for external_baselines only (NCF / LightFM / MultVAE).
+# Install into the same venv or a separate one:
+#   pip install -r external_baselines/requirements.txt
+#
+# Does not replace the root requirements.txt used by AMARS.
+
+torch>=2.0
+lightfm>=1.17
+tqdm>=4.65
