@@ -3,6 +3,7 @@ config.py — Central configuration for AMARS
 All hyperparameters and paths live here. Edit this file before running.
 """
 
+import os
 from pathlib import Path
 
 # ─────────────────────────────────────────────
@@ -85,6 +86,43 @@ FUSION_MIN_CB_WEIGHT = 0.25
 FUSION_BLEND_MODE = "no_trending"
 # When mode is "no_trending", fraction of blend for temporal (0 = CF+CB + weights only)
 FUSION_TEMPORAL_BLEND_MAX = 0.10
+
+# How the fusion gate is trained — chosen with an environment variable so the
+# original run stays the default:
+#   AMARS_GATE=mse   — logistic classifier on lowest-validation-MSE labels (original)
+#   AMARS_GATE=bpr   — linear gate trained with BPR ranking loss on validation pairs
+#   AMARS_GATE=ndcg  — logistic classifier on highest-validation-NDCG@K labels
+FUSION_GATE = os.environ.get("AMARS_GATE", "mse").strip().lower()
+if FUSION_GATE not in ("mse", "bpr", "ndcg"):
+    raise ValueError(
+        f"AMARS_GATE must be 'mse', 'bpr', or 'ndcg', got {FUSION_GATE!r}"
+    )
+# AMARS_BPR_FLOORS=0 drops the CF/CB weight floors for the BPR gate (unconstrained run)
+FUSION_BPR_FLOORS = os.environ.get("AMARS_BPR_FLOORS", "1").strip() != "0"
+BPR_PAIRS_PER_USER = 10     # (liked, unseen) pairs sampled per validation user
+BPR_EPOCHS         = 30
+BPR_BATCH_SIZE     = 4096
+BPR_LR             = 5e-3   # Adam
+BPR_WEIGHT_DECAY   = 1e-4
+# Output subfolder for non-default gates so they never overwrite original results
+if FUSION_GATE == "mse":
+    GATE_RUN_NAME = None
+elif FUSION_GATE == "ndcg":
+    GATE_RUN_NAME = "george_ndcg"
+elif FUSION_BPR_FLOORS:
+    GATE_RUN_NAME = "george_bpr"
+else:
+    GATE_RUN_NAME = "george_bpr_nofloors"
+if GATE_RUN_NAME:
+    OUTPUTS_DIR = OUTPUTS_DIR / GATE_RUN_NAME
+
+# AMARS_FAST=1 finds each user's rows through a per-user index built once,
+# instead of scanning the whole DataFrame for every user. Same rows, same order,
+# so features and results are unchanged — only the lookup is faster.
+_fast = os.environ.get("AMARS_FAST", "0").strip()
+if _fast not in ("0", "1"):
+    raise ValueError(f"AMARS_FAST must be '0' or '1', got {_fast!r}")
+FUSION_FAST_LOOKUP = _fast == "1"
 
 # ─────────────────────────────────────────────
 # Evaluation

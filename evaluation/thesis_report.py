@@ -26,21 +26,14 @@ def _md_table(headers: List[str], rows: List[List[str]]) -> str:
 
 
 def fusion_coefficient_table(fusion_agent) -> str:
-    feature_names = [
-        "log1p_n_ratings", "mean_rating", "std_rating",
-        "cf_confidence", "cb_confidence", "recency_score", "cf_cb_ratio",
-    ]
-    class_names = {0: "CF", 1: "CB", 2: "Temporal"}
-    headers = ["class"] + feature_names
+    from evaluation.fusion_coef_export import FEATURE_NAMES, coef_rows
+    headers = ["class"] + FEATURE_NAMES
     rows = []
-    for i, c in enumerate(fusion_agent.clf.classes_):
-        cls = class_names.get(int(c), str(c))
-        rows.append([cls] + [f"{v:.4f}" for v in fusion_agent.clf.coef_[i]])
+    intercepts = {}
+    for name, coef, intercept in coef_rows(fusion_agent.clf):
+        rows.append([name] + [f"{v:.4f}" for v in coef])
+        intercepts[name] = intercept
     table = _md_table(headers, rows)
-    intercepts = {
-        class_names.get(int(c), str(c)): float(fusion_agent.clf.intercept_[i])
-        for i, c in enumerate(fusion_agent.clf.classes_)
-    }
     intercept_str = ", ".join(f"{k}={v:.4f}" for k, v in intercepts.items())
     return table + f"\n\n**Intercepts:** {intercept_str}"
 

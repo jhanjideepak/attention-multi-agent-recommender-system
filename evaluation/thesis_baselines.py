@@ -21,6 +21,7 @@ import numpy as np
 
 from config import (
     K, RANDOM_SEED, RELEVANCE_THRESHOLD, FUSION_BLEND_MODE,
+    FUSION_GATE, FUSION_BPR_FLOORS, GATE_RUN_NAME, FUSION_FAST_LOOKUP,
 )
 from utils.data_loader import (
     load_ratings, load_movies, load_genome_scores, build_genome_matrix,
@@ -37,6 +38,8 @@ from utils.normaliser import minmax_normalise
 
 # Repo-local outputs (same folder as ablation_results.csv)
 THESIS_OUTPUTS = _root / "outputs"
+if GATE_RUN_NAME:
+    THESIS_OUTPUTS = THESIS_OUTPUTS / GATE_RUN_NAME
 
 
 def _recommend_weighted_blend(test_df, cf_agent, cb_agent, seen_items, k, w_cf: float):
@@ -83,23 +86,8 @@ def _metrics_with_ci(recs, relevance, k, n_items, n_boot=1000):
 
 
 def _export_fusion_coefficients(fusion, path: Path):
-    feature_names = [
-        "log1p_n_ratings", "mean_rating", "std_rating",
-        "cf_confidence", "cb_confidence", "recency_score", "cf_cb_ratio",
-    ]
-    class_names = {0: "CF", 1: "CB", 2: "Temporal"}
-    rows = []
-    for i, c in enumerate(fusion.clf.classes_):
-        row = {"class": class_names.get(int(c), str(c))}
-        for j, fn in enumerate(feature_names):
-            row[fn] = fusion.clf.coef_[i, j]
-        row["intercept"] = fusion.clf.intercept_[i]
-        rows.append(row)
-    fieldnames = ["class"] + feature_names + ["intercept"]
-    with open(path, "w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
+    from evaluation.fusion_coef_export import write_fusion_coefficients_csv
+    write_fusion_coefficients_csv(fusion.clf, path)
 
 
 def run_thesis_evaluation(n_boot: int = 1000):
@@ -111,6 +99,14 @@ def run_thesis_evaluation(n_boot: int = 1000):
         print(msg)
         log_lines.append(msg)
 
+    gate_extra = ""
+    if FUSION_GATE == "bpr":
+        gate_extra = f" (CF/CB floors {'on' if FUSION_BPR_FLOORS else 'off'})"
+    elif FUSION_GATE == "ndcg":
+        gate_extra = " (labels = best validation NDCG@K)"
+    _log(f"Fusion gate: {FUSION_GATE}{gate_extra}")
+    _log(f"Fast user lookup (AMARS_FAST): {'on' if FUSION_FAST_LOOKUP else 'off'}")
+    _log(f"Outputs → {THESIS_OUTPUTS}")
     _log("Loading and preprocessing ...")
     ratings_raw = load_ratings()
     movies_raw = load_movies()

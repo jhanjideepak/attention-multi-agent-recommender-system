@@ -37,8 +37,27 @@ from config import (
     FUSION_MIN_CB_WEIGHT,
     FUSION_BLEND_MODE,
     FUSION_TEMPORAL_BLEND_MAX,
+    FUSION_GATE,
+    FUSION_BPR_FLOORS,
+    FUSION_FAST_LOOKUP,
 )
 from utils.normaliser import minmax_normalise, softmax
+
+
+# id(df) -> (df, {user_idx: row positions}); holding df keeps the id valid.
+_ROW_INDEX: dict = {}
+
+
+def _user_rows(df: pd.DataFrame, user_idx: int) -> pd.DataFrame:
+    """Same rows, in the same order, as df[df["user_idx"] == user_idx]."""
+    entry = _ROW_INDEX.get(id(df))
+    if entry is None or entry[0] is not df or entry[2] != len(df):
+        entry = (df, df.groupby("user_idx", sort=False).indices, len(df))
+        _ROW_INDEX[id(df)] = entry
+    pos = entry[1].get(user_idx)
+    if pos is None:
+        return df.iloc[0:0]
+    return df.iloc[pos]
 
 
 class FusionAgent:
@@ -74,7 +93,8 @@ class FusionAgent:
         cb_agent       : fitted CBAgent
         temporal_agent : fitted TemporalAgent
         """
-        user_rows  = train_df[train_df["user_idx"] == user_idx]
+        user_rows  = (_user_rows(train_df, user_idx) if FUSION_FAST_LOOKUP
+                      else train_df[train_df["user_idx"] == user_idx])
         n_ratings  = len(user_rows)
         mean_r     = float(user_rows["rating"].mean()) if n_ratings > 0 else 0.0
         std_r      = float(user_rows["rating"].std())  if n_ratings > 1 else 0.0
@@ -124,6 +144,18 @@ class FusionAgent:
         cf_agent, cb_agent, temporal_agent : fitted agent instances
         n_items : int
         """
+        if FUSION_GATE == "bpr":
+            from agents.bpr_gate import fit_bpr_gate
+            fit_bpr_gate(self, train_df, val_df, cf_agent, cb_agent,
+                         temporal_agent, n_items)
+            return
+
+        if FUSION_GATE == "ndcg":
+            from agents.ndcg_gate import fit_ndcg_gate
+            fit_ndcg_gate(self, train_df, val_df, cf_agent, cb_agent,
+                          temporal_agent, n_items)
+            return
+
         print("Building fusion meta-learner feature matrix ...")
         X, user_ids = self.build_feature_matrix(
             train_df, cf_agent, cb_agent, temporal_agent)
@@ -131,7 +163,8 @@ class FusionAgent:
         print("Computing per-user per-agent validation MSE ...")
         y = []
         for u in user_ids:
-            u_val = val_df[val_df["user_idx"] == u]
+            u_val = (_user_rows(val_df, u) if FUSION_FAST_LOOKUP
+                     else val_df[val_df["user_idx"] == u])
             if len(u_val) == 0:
                 y.append(0)   # default to CF
                 continue
@@ -183,18 +216,23 @@ class FusionAgent:
         feat    = self.extract_features(user_idx, train_df, cf_agent,
                                         cb_agent, temporal_agent)
         feat_s  = self.scaler.transform(feat.reshape(1, -1))
-        probs = self.clf.predict_proba(feat_s)[0]  # aligned with clf.classes_
+        use_bpr = FUSION_GATE == "bpr"
+        if not use_bpr:
+            probs = self.clf.predict_proba(feat_s)[0]  # aligned with clf.classes_
 
-        if FUSION_TRAIN_THREE_CLASSES:
-            # 3-way softmax over CF / CB / Temporal, then reserve mass for trending.
-            full3 = np.zeros(3, dtype=np.float64)
-            for i, c in enumerate(self.clf.classes_):
-                ci = int(c)
-                if ci < 3:
-                    full3[ci] = probs[i]
-            if full3.sum() < 1e-12:
-                full3[:] = 1.0 / 3.0
-            w123 = softmax(full3.astype(np.float32), temperature=self.temperature)
+        if FUSION_TRAIN_THREE_CLASSES or use_bpr:
+            if use_bpr:
+                w123 = self.clf.weights(feat_s)[0].astype(np.float32)
+            else:
+                # 3-way softmax over CF / CB / Temporal, then reserve mass for trending.
+                full3 = np.zeros(3, dtype=np.float64)
+                for i, c in enumerate(self.clf.classes_):
+                    ci = int(c)
+                    if ci < 3:
+                        full3[ci] = probs[i]
+                if full3.sum() < 1e-12:
+                    full3[:] = 1.0 / 3.0
+                w123 = softmax(full3.astype(np.float32), temperature=self.temperature)
             prior = float(FUSION_TRENDING_PRIOR)
             w = np.array(
                 [
@@ -215,8 +253,9 @@ class FusionAgent:
                 else:
                     w[:3] += excess / 3.0
             # Floors for CF and CB so fusion cannot wipe the strong baselines.
-            w[0] = max(w[0], FUSION_MIN_CF_WEIGHT)
-            w[1] = max(w[1], FUSION_MIN_CB_WEIGHT)
+            if not use_bpr or FUSION_BPR_FLOORS:
+                w[0] = max(w[0], FUSION_MIN_CF_WEIGHT)
+                w[1] = max(w[1], FUSION_MIN_CB_WEIGHT)
             w /= w.sum()
             return dict(zip(self.AGENT_NAMES, w))
 

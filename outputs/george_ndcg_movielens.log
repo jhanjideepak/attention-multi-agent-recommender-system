@@ -1,0 +1,49 @@
+/Users/deepakjhanji/Downloads/AMARS/.venv/lib/python3.10/site-packages/sklearn/linear_model/_logistic.py:1272: FutureWarning: 'multi_class' was deprecated in version 1.5 and will be removed in 1.8. From then on, it will always use 'multinomial'. Leave it to its default value to avoid this warning.
+  warnings.warn(
+Fusion gate: ndcg (labels = best validation NDCG@K)
+Fast user lookup (AMARS_FAST): on
+Outputs → /Users/deepakjhanji/Downloads/AMARS/outputs/george_ndcg
+Loading and preprocessing ...
+Loading ratings from /Users/deepakjhanji/Downloads/movielens dataset/data/raw/ml-20m/rating.csv ...
+  20,000,263 ratings | 138,493 users | 26,744 movies
+=== Preprocessing pipeline ===
+After filtering: 19,964,833 ratings | 138,493 users | 15,451 movies
+Split  →  train: 15,917,425 | val: 1,938,343 | test: 2,109,065
+Loading Tag Genome scores from /Users/deepakjhanji/Downloads/movielens dataset/data/raw/ml-20m/genome_scores.csv ...
+  11,709,768 rows | 10,381 movies | 1,128 tags
+Building genome matrix (15451 movies × 1128 tags) ...
+  Genome matrix built: (15451, 1128)
+Train/val/test: 15,917,425 / 1,938,343 / 2,109,065
+Catalogue: 15,451 items
+Fitting agents ...
+Building sparse rating matrix (138493 × 15451) ...
+Running truncated SVD (k=50) ...
+CF Agent fitted.
+Building CB user profiles (genome: 15451 × 1128) ...
+CB Agent fitted: 138493 user profiles built.
+Running temporal SVD (k=50) ...
+Temporal Agent fitted.
+Trending Agent fitted. Max trend score: 82.06 | Items with score > 1.0: 4,886
+Building fusion gate feature matrix ...
+Computing per-user per-agent validation NDCG@10 ...
+NDCG@10 labels: CF=78,791  CB=14,294  Temporal=34,286 | unique NDCG winners=18,381  MSE fallback (ties/all-zero)=108,990
+Training meta-learner on 138,493 users ...
+Meta-learner training accuracy: 0.649
+Tuning CF/CB blend on validation NDCG@10 ...
+  Best w_cf = 0.60  (val NDCG@10 = 0.0501)
+
+=== Thesis baselines (test set) ===
+(a) CF only | NDCG@10=0.0156 [0.0153,0.0159] | Prec=0.0109 Rec=0.0162 Cov=0.0299
+(b) CB only | NDCG@10=0.0140 [0.0136,0.0143] | Prec=0.0082 Rec=0.0167 Cov=0.2060
+(c) CF+CB 0.5/0.5 | NDCG@10=0.0448 [0.0442,0.0454] | Prec=0.0259 Rec=0.0445 Cov=0.0684
+(d) CF+CB val-tuned (w_cf=0.60) | NDCG@10=0.0456 [0.0450,0.0462] | Prec=0.0271 Rec=0.0458 Cov=0.0514
+Full AMARS | NDCG@10=0.0437 [0.0431,0.0443] | Prec=0.0261 Rec=0.0443 Cov=0.0441
+Saved → /Users/deepakjhanji/Downloads/AMARS/outputs/george_ndcg/thesis_results_with_ci.csv
+
+=== User segmentation (RQ4) ===
+sparse (5-20) (n=17,173) | NDCG AMARS=0.0536 CF=0.0133 0.5/0.5=0.0542 | weights CF=0.43 CB=0.25
+medium (21-100) (n=72,839) | NDCG AMARS=0.0361 CF=0.0098 0.5/0.5=0.0378 | weights CF=0.44 CB=0.25
+dense (>100) (n=41,266) | NDCG AMARS=0.0530 CF=0.0267 0.5/0.5=0.0533 | weights CF=0.49 CB=0.24
+Saved → /Users/deepakjhanji/Downloads/AMARS/outputs/george_ndcg/thesis_segmentation.csv
+Saved → /Users/deepakjhanji/Downloads/AMARS/outputs/george_ndcg/thesis_fusion_coefficients.csv
+Saved → /Users/deepakjhanji/Downloads/AMARS/outputs/george_ndcg/thesis_evaluation_report.md
