@@ -106,22 +106,40 @@ Mention it in the paper or drop the two features.
 
 ---
 
-## 4. George's Point 2 (fixed-weight comparison): not implemented yet
+## 4. George's Point 2 (fixed-weight comparison): DONE (runs 18 and 20 Oct)
 
-No code builds the fixed four-signal baseline. Given 3.1–3.2, the fair version is a fixed blend with the
-**same signals and same caps as Full AMARS** (CF + CB + Temporal ≤ 0.10, no Trending), same for all users:
+Outputs: `outputs/george_p2/` (MovieLens), `outputs/amazon_videogames/amars/george_p2/` (Amazon).
+Both fixed baselines use the same signals and caps as Full AMARS (CF + CB + Temporal ≤ 0.10, no Trending).
 
-- **Variant A:** mean effective AMARS weights for everyone (≈ CF 0.54, CB 0.36, Temporal 0.10; compute exactly).
-- **Variant B:** grid search on validation NDCG@10, w_temporal ∈ {0, 0.05, 0.10}, w_cf ∈ {0.30…0.80}, w_cb = rest.
+| System (test NDCG@10, 95% CI) | MovieLens | Amazon |
+|---|---|---|
+| Full AMARS (learned, per user) | 0.0438 [0.0432, 0.0444] | 0.0064 [0.0057, 0.0070] |
+| (e) Fixed, mean AMARS weights | 0.0436 [0.0430, 0.0442] (cf .55 / cb .35 / temp .10) | 0.0064 [0.0057, 0.0071] (cf .50 / cb .40 / temp .10) |
+| (f) Fixed, validation-tuned same signals | **0.0456** [0.0450, 0.0462] (cf .60 / cb .40 / temp .00) | **0.0096** [0.0088, 0.0105] (cf .00 / cb .95 / temp .05) |
+| (d) CF+CB val-tuned (old baseline) | 0.0456 | 0.0097 |
 
-Only re-scoring with existing components, no retraining. This is now the most important missing experiment.
+**How to read it (the gap now splits cleanly into two parts):**
+- **Per-user variation:** AMARS − (e) = +0.0002 (MovieLens), 0.0000 (Amazon) → **no effect**.
+  Giving every user AMARS's own average mix scores the same as giving each user their own mix.
+- **Wrong average mix:** (e) − (f) = −0.0020 (MovieLens), −0.0032 (Amazon) → **this is the whole gap**.
+  The gate's average mix is simply worse than the best fixed mix of the same signals.
+- Temporal adds nothing at a fixed level: tuning picked temp = 0.00 on MovieLens, 0.05 on Amazon;
+  (f) ties the old CF+CB baseline (d) on both datasets.
+
+**Conclusion for the paper:** AMARS loses to fixed blending not because personalising hurts, but because
+(1) personalisation adds nothing measurable and (2) the gate's average mix is worse than a tuned one.
+George's confound is resolved: the learned gate itself contributes nothing beyond a fixed mix.
+
+Note: (e) on MovieLens averages weights over a 20,000-user sample. Overlapping CIs are indicative only;
+a paired per-user bootstrap/Wilcoxon test of AMARS vs (e) and AMARS vs (f) would make this airtight.
 
 ---
 
-## 5. Suggested order
+## 5. Suggested order (updated 25 Oct)
 
-1. Variant A and B fixed baselines (George Point 2), MovieLens + Amazon, with bootstrap CIs.
-2. NDCG-gate runs are done on both datasets: no gain over MSE (labels mostly fall back to MSE).
-3. BPR with hard or popularity-weighted negatives (optional); also the no-floors run.
-4. Fix paper text: Trending not used in Full AMARS, Temporal cap / effective weights,
+1. ~~Fixed same-signal baselines (George Point 2)~~ done; see Section 4.
+2. ~~NDCG-gate runs~~ done; no gain over MSE.
+3. Optional: paired significance test AMARS vs (e) and vs (f); BPR with hard/popular negatives; BPR no-floors run.
+4. Fix paper text: add rows (e)/(f) to Tables 1–3, rewrite 5.2 and 6.2 with the decomposition above,
+   Trending not used in Full AMARS, Temporal cap / effective weights,
    Table 3 row labels, explanation wording, floors, the two constant features, "superior" → "inferior".

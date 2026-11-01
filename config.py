@@ -124,6 +124,16 @@ if _fast not in ("0", "1"):
     raise ValueError(f"AMARS_FAST must be '0' or '1', got {_fast!r}")
 FUSION_FAST_LOOKUP = _fast == "1"
 
+# George's Point 2: add fixed-weight baselines that use the *same signals*
+# as Full AMARS (only the per-user gate is removed). Off by default.
+#   AMARS_GEORGE_P2=1  → extra rows (e) mean weights, (f) val-tuned weights
+_p2 = os.environ.get("AMARS_GEORGE_P2", "0").strip()
+if _p2 not in ("0", "1"):
+    raise ValueError(f"AMARS_GEORGE_P2 must be '0' or '1', got {_p2!r}")
+GEORGE_P2 = _p2 == "1"
+if GEORGE_P2:
+    OUTPUTS_DIR = OUTPUTS_DIR / "george_p2"
+
 # ─────────────────────────────────────────────
 # Evaluation
 # ─────────────────────────────────────────────

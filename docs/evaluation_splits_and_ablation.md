@@ -1,7 +1,7 @@
 # Train / Validation / Test, Baselines, and Ablation
 
 Easy reference for how AMARS is trained, scored, and compared.  
-(Related: [`george_feedback_simple.md`](george_feedback_simple.md), [`george_bpr_gate.md`](george_bpr_gate.md), [`george_ndcg_gate.md`](george_ndcg_gate.md))
+(Related: [`george_feedback_simple.md`](george_feedback_simple.md), [`george_bpr_gate.md`](george_bpr_gate.md), [`george_ndcg_gate.md`](george_ndcg_gate.md), [`george_point2.md`](george_point2.md))
 
 ---
 

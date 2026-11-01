@@ -116,7 +116,7 @@ Two easy ways to choose those fixed weights:
 | | George's point | What to do |
 |---|---|---|
 | **1** | The gate learns from star-guessing, but is judged on ranking | Train the gate on ranking — implemented as **BPR** ([`george_bpr_gate.md`](george_bpr_gate.md)) and as **NDCG@K labels** ([`george_ndcg_gate.md`](george_ndcg_gate.md)); George asked for the idea, not a named algorithm |
-| **2** | The comparison changes two things at once | Add a fixed-weight version that uses all four recommenders |
+| **2** | The comparison changes two things at once | Add fixed-weight same-signal baselines — [`george_point2.md`](george_point2.md) (`AMARS_GEORGE_P2=1`) |
 
 Doing both makes the paper stronger whatever the results show: either the gate wins once it's trained and tested properly, or the paper clearly proves it doesn't.
 

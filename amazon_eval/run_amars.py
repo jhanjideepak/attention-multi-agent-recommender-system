@@ -26,7 +26,7 @@ import numpy as np
 
 from config import (
     K, RANDOM_SEED, RELEVANCE_THRESHOLD, FUSION_BLEND_MODE,
-    FUSION_GATE, FUSION_BPR_FLOORS, FUSION_FAST_LOOKUP,
+    FUSION_GATE, FUSION_BPR_FLOORS, FUSION_FAST_LOOKUP, GEORGE_P2,
 )
 from agents import CFAgent, CBAgent, TemporalAgent, TrendingAgent, FusionAgent
 from evaluation.metrics import build_relevance, evaluate, per_user_metrics, bootstrap_ci
@@ -110,6 +110,7 @@ def run_amazon_amars(n_boot: int = N_BOOTSTRAP, quick: bool = False):
         gate_extra = " (labels = best validation NDCG@K)"
     _log(f"Fusion gate: {FUSION_GATE}{gate_extra}")
     _log(f"Fast user lookup (AMARS_FAST): {'on' if FUSION_FAST_LOOKUP else 'off'}")
+    _log(f"George Point 2 (fixed same-signal blends): {'on' if GEORGE_P2 else 'off'}")
     _log(f"Outputs → {AMARS_OUTPUT_DIR}")
     _log("Loading / preprocessing Amazon (MovieLens outputs untouched) ...")
     bundle, category_matrix, feature_names = prepare_amazon()
@@ -165,6 +166,26 @@ def run_amazon_amars(n_boot: int = N_BOOTSTRAP, quick: bool = False):
         ),
         "Full AMARS": recs_amars,
     }
+
+    if GEORGE_P2:
+        from evaluation.george_point2 import (
+            mean_effective_weights, tune_fixed_weights, recommend_fixed,
+            format_weights,
+        )
+        _log("\n=== George Point 2: fixed blends with same signals as Full AMARS ===")
+        users_for_mean = np.sort(train_df["user_idx"].unique())
+        w_mean = mean_effective_weights(
+            fusion, users_for_mean, train_df, cf, cb, temporal)
+        _log(f"  (e) mean AMARS weights: {format_weights(w_mean)}")
+        _log("  (f) tuning fixed same-signal mix on validation NDCG@10 ...")
+        w_tuned, val_ndcg_p2 = tune_fixed_weights(
+            val_df, seen, K, cf, cb, temporal, trending)
+        _log(f"  (f) best fixed weights: {format_weights(w_tuned)} "
+             f"(val NDCG@10 = {val_ndcg_p2:.4f})")
+        configs[f"(e) Fixed same-signal (mean; {format_weights(w_mean)})"] = (
+            recommend_fixed(test_df, seen, K, cf, cb, temporal, trending, w_mean))
+        configs[f"(f) Fixed same-signal (val-tuned; {format_weights(w_tuned)})"] = (
+            recommend_fixed(test_df, seen, K, cf, cb, temporal, trending, w_tuned))
 
     rows = []
     _log("\n=== Amazon AMARS baselines (test set) ===")

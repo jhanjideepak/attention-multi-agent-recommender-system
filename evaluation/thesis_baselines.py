@@ -22,6 +22,7 @@ import numpy as np
 from config import (
     K, RANDOM_SEED, RELEVANCE_THRESHOLD, FUSION_BLEND_MODE,
     FUSION_GATE, FUSION_BPR_FLOORS, GATE_RUN_NAME, FUSION_FAST_LOOKUP,
+    GEORGE_P2,
 )
 from utils.data_loader import (
     load_ratings, load_movies, load_genome_scores, build_genome_matrix,
@@ -40,6 +41,8 @@ from utils.normaliser import minmax_normalise
 THESIS_OUTPUTS = _root / "outputs"
 if GATE_RUN_NAME:
     THESIS_OUTPUTS = THESIS_OUTPUTS / GATE_RUN_NAME
+if GEORGE_P2:
+    THESIS_OUTPUTS = THESIS_OUTPUTS / "george_p2"
 
 
 def _recommend_weighted_blend(test_df, cf_agent, cb_agent, seen_items, k, w_cf: float):
@@ -106,6 +109,7 @@ def run_thesis_evaluation(n_boot: int = 1000):
         gate_extra = " (labels = best validation NDCG@K)"
     _log(f"Fusion gate: {FUSION_GATE}{gate_extra}")
     _log(f"Fast user lookup (AMARS_FAST): {'on' if FUSION_FAST_LOOKUP else 'off'}")
+    _log(f"George Point 2 (fixed same-signal blends): {'on' if GEORGE_P2 else 'off'}")
     _log(f"Outputs → {THESIS_OUTPUTS}")
     _log("Loading and preprocessing ...")
     ratings_raw = load_ratings()
@@ -156,6 +160,32 @@ def run_thesis_evaluation(n_boot: int = 1000):
             test_df, cf, cb, seen, K, w_cf=best_w),
         "Full AMARS": recs_amars,
     }
+
+    if GEORGE_P2:
+        from evaluation.george_point2 import (
+            mean_effective_weights, tune_fixed_weights, recommend_fixed,
+            format_weights,
+        )
+        _log("\n=== George Point 2: fixed blends with same signals as Full AMARS ===")
+        users_for_mean = np.sort(train_df["user_idx"].unique())
+        # subsample for speed on MovieLens; mean is stable with tens of thousands
+        if len(users_for_mean) > 20000:
+            rng = np.random.default_rng(RANDOM_SEED)
+            users_for_mean = np.sort(
+                rng.choice(users_for_mean, size=20000, replace=False))
+        w_mean = mean_effective_weights(
+            fusion, users_for_mean, train_df, cf, cb, temporal)
+        _log(f"  (e) mean AMARS weights ({len(users_for_mean):,} users): "
+             f"{format_weights(w_mean)}")
+        _log("  (f) tuning fixed same-signal mix on validation NDCG@10 ...")
+        w_tuned, val_ndcg_p2 = tune_fixed_weights(
+            val_df, seen, K, cf, cb, temporal, trending)
+        _log(f"  (f) best fixed weights: {format_weights(w_tuned)} "
+             f"(val NDCG@10 = {val_ndcg_p2:.4f})")
+        configs[f"(e) Fixed same-signal (mean; {format_weights(w_mean)})"] = (
+            recommend_fixed(test_df, seen, K, cf, cb, temporal, trending, w_mean))
+        configs[f"(f) Fixed same-signal (val-tuned; {format_weights(w_tuned)})"] = (
+            recommend_fixed(test_df, seen, K, cf, cb, temporal, trending, w_tuned))
 
     rows = []
     _log("\n=== Thesis baselines (test set) ===")

@@ -15,6 +15,7 @@ from config import (
     MIN_USER_RATINGS,
     MIN_ITEM_RATINGS,
     GATE_RUN_NAME,
+    GEORGE_P2,
 )
 
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -27,6 +28,8 @@ META_FILE = Path("/Users/deepakjhanji/Downloads/meta_Video_Games.json")
 # Dedicated outputs — never overwrite MovieLens thesis / external results
 OUTPUT_DIR = REPO_ROOT / "outputs" / "amazon_videogames"
 AMARS_OUTPUT_DIR = OUTPUT_DIR / ("amars" if not GATE_RUN_NAME else f"amars_{GATE_RUN_NAME}")
+if GEORGE_P2:
+    AMARS_OUTPUT_DIR = AMARS_OUTPUT_DIR / "george_p2"
 EXTERNAL_OUTPUT_DIR = OUTPUT_DIR / "external_baselines"
 
 # Light category CB: multi-hot over category tokens + brand
